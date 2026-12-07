@@ -2,6 +2,7 @@
 
 > 개인·공개 도구(voice.zhnote.net)의 디자인 규칙. AI가 새 화면을 만들 때 이 파일 하나만 읽으면 같은 톤이 나오게 쓴다.
 > 형식: awesome-design-md(Stitch DESIGN.md) 9섹션. 코드 원본은 `voice/brutal.js` `BRUTAL_CSS` — 값이 다르면 brutal.js 가 맞다.
+> 눈으로 보기: https://voice.zhnote.net/design (색·글꼴·버튼·카드·입력칸 카탈로그, `voice/design.js`)
 > **E·LAND 회사 도구(출장자 지원·견적·1on1·업체카드 등)에는 쓰지 않는다** → E·LAND CI(네이비 #1A2A4A·레드 #D51030).
 
 ---
