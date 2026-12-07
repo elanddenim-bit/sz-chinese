@@ -26,6 +26,7 @@ import { questApi, questGet, QUEST_HTML } from "./quest.js";
 import { mysteryApi, mysteryGet, MYSTERY_HTML } from "./mystery.js";
 import { timecamApi, timecamGet, TIMECAM_HTML } from "./timecam.js";
 import { HUB_HTML } from "./hub.js";
+import { DESIGN_HTML } from "./design.js";
 import { TV_HTML, tvGet, tvApi, tvCron } from "./tv.js";
 import { todoIcs, todoApi, todoCron } from "./todo.js";
 import { XIANGQI_HTML } from "./xiangqi.js";
@@ -191,6 +192,7 @@ export default {
       if (url.pathname === "/me/widget.js" && req.method === "GET") return new Response(WIDGET_JS, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" } }); // 📱 Scriptable 위젯 스크립트(코드 없음)
       if (url.pathname === "/me" && req.method === "GET") return new Response(ME_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } }); // 🪞 나 살피기
       if (url.pathname === "/vpn" && req.method === "GET") return new Response(VPN_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } }); // 📶 VPN 용량
+      if (url.pathname === "/design" && req.method === "GET") return new Response(DESIGN_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/hub" && req.method === "GET") return new Response(HUB_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/special" && req.method === "GET") return new Response(SPECIAL_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/xiangqi" && req.method === "GET") return new Response(XIANGQI_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });

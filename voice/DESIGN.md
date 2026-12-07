@@ -94,11 +94,11 @@
 .hero{background:var(--k);color:var(--bg);box-shadow:var(--sh) var(--sh) 0 var(--y)}
 ```
 
-입력칸(brutal.js에 아직 없음 — 새로 만들 때 이 값으로):
-```css
-input,textarea,select{border:2px solid var(--k);border-radius:6px;background:var(--card);color:var(--k);font:15px/1.4 var(--body);padding:10px 12px;min-height:44px}
-input:focus{outline:none;box-shadow:3px 3px 0 var(--y)}
+입력칸(`.bi` / 라벨 묶음 `.bf`, 2026-12-08 brutal.js 추가):
+```html
+<label class="bf"><span>주제</span><input class="bi" placeholder="…"></label>
 ```
+- 높이 44px 이상, 포커스는 노란 그림자 `3px 3px 0 var(--y)`, textarea 기본 88px.
 
 ## 5. Layout Principles
 

@@ -54,4 +54,10 @@ a.bc:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(--sh-c)}
 /* 큰 숫자 */
 .num{font:400 44px/1 var(--disp);letter-spacing:-1px}
 hr.bz{border:0;margin:0}
+/* 입력칸(2026-12-08 DESIGN.md) — 포커스는 노란 그림자 */
+.bi,input.bi,textarea.bi,select.bi{display:block;width:100%;min-height:44px;padding:10px 12px;border:var(--bw) solid var(--k);border-radius:var(--rad);background:var(--card);color:var(--k);font:15px/1.4 var(--body);-webkit-appearance:none;appearance:none}
+textarea.bi{min-height:88px;resize:vertical}
+.bi:focus{outline:none;box-shadow:3px 3px 0 var(--y)}
+.bi::placeholder{color:var(--k3)}
+.bf{display:block;margin:0 0 12px}.bf>span{display:block;font:700 11px/1 var(--body);letter-spacing:2px;text-transform:uppercase;color:var(--k2);margin-bottom:6px}
 `;

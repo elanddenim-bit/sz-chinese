@@ -65,6 +65,7 @@ ${SEC("04", "Play", "놀기", [
 ])}
 ${SEC("05", "Stats", "보기", [
   CARD("/usage", "📊", "앱 사용량", "내 앱들 얼마나 썼나"),
+  CARD("/design", "🎨", "디자인 규칙", "브루탈 색·글꼴·버튼·카드 한 화면 (DESIGN.md)"),
 ])}
 <footer>Park's Toolbox · Guangzhou</footer>
 </main></body></html>`;
