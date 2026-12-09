@@ -304,7 +304,10 @@ function render() {
   var txt = lensText();
   $('lens').textContent = txt;
   if (bridge && pageReady) {
-    bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 1, containerName: 'main', content: txt })).catch(function () {});
+    try {
+      var p = bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: 1, containerName: 'main', content: txt }));
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
   }
 }
 
@@ -468,7 +471,7 @@ function startListen() {
   note(MIC === 'glasses' ? '안경 마이크 여는 중…' : '폰 마이크 여는 중…');
   chipSync(); render();
   if (MIC === 'glasses' && bridge && pageReady) {
-    bridge.audioControl(true, AudioInputSource.Glasses).then(function (ok) {
+    Promise.resolve(bridge.audioControl(true, AudioInputSource.Glasses)).then(function (ok) {
       if (ok === false) { MIC = 'phone'; savePrefs(); chipSync(); note('안경 마이크를 못 열어 폰 마이크로 전환'); startPhoneMic(); }
       else note('안경 마이크로 듣는 중 — 말이 끝나면(0.9초 조용) 자동 전송');
     }).catch(function () { MIC = 'phone'; savePrefs(); chipSync(); note('안경 마이크 오류 — 폰 마이크로 전환'); startPhoneMic(); });
