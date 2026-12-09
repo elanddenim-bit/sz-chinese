@@ -231,16 +231,16 @@ function cw(ch) {
 }
 function px(s) { var w = 0; for (var i = 0; i < s.length; i++) w += cw(s.charAt(i)); return w; }
 function fit(s, maxPx) {
-  s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  if (px(s) <= maxPx) return s;
+  s = String(s == null ? '' : s).replace(/[\n\r\t]+/g, ' ');
+  if (!s.replace(/ /g, '')) return '';
+  if (px(s) <= maxPx) return s.replace(/ +$/, '');
   var out = '', w = 0, lim = maxPx - 13;
   for (var i = 0; i < s.length; i++) {
     var c = cw(s.charAt(i));
     if (w + c > lim) break;
     out += s.charAt(i); w += c;
   }
-  return out.replace(/\s+$/, '') + '…';
+  return out.replace(/ +$/, '') + '…';
 }
 function wrap(s, maxPx, maxLines) {
   s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -283,16 +283,16 @@ function lensLines() {
     if (!CODE) out.push('폰 화면에서 초대 코드를 넣어 주세요');
     else if (bridgeFailed) out.push('안경 없음 · 이 폰 화면으로 쓰세요');
     else out.push('안경 연결 중…');
-    if (viewNote) out.push(fit(viewNote, W));
     return out;
   }
   out.push(fit('[상대] ' + t.src, W));
-  var ko = wrap(t.ko || '(번역 없음)', W, 3);
+  var ko = wrap(t.ko || '(번역 없음)', W, 2);
   for (var k = 0; k < ko.length; k++) out.push(ko[k]);
-  var rs = t.replies || [];
+  var rs = (t.replies || []).slice(0, 2);
   for (var r = 0; r < rs.length; r++) {
     out.push(fit((r + 1) + ') ' + rs[r].text, W));
-    out.push(fit('· ' + (rs[r].ko || rs[r].pron || ''), W));
+    if (rs[r].pron) out.push(fit('   ' + rs[r].pron, W));
+    out.push(fit('   ' + (rs[r].ko || ''), W));
   }
   if (!rs.length) out.push('(대답 없음)');
   if (out.length > 10) out = out.slice(0, 10);
@@ -565,7 +565,7 @@ function initGlasses() {
     if (done) return;
     done = true;
     pageReady = (res === 0 || res === 'APP_REQUEST_CREATE_PAGE_SUCCESS' || res === true);
-    if (!pageReady) { conn('화면 생성 실패'); note('안경 화면을 만들지 못했습니다 — 폰 화면으로 쓰세요'); }
+    if (!pageReady) { bridgeFailed = true; conn('화면 생성 실패'); note('안경 화면을 만들지 못했습니다 — 이 폰 화면으로 쓰세요'); }
     else conn('안경 준비됨');
     render();
     bridge.onEvenHubEvent(function (ev) {
