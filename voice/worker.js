@@ -16,6 +16,7 @@
 //  GET /shoot  📋 촬영 모드 — 컷 리스트 보며 체크·빈칸 채우기 (shoot.js, POST /shorts/shoot/*)
 //  GET /edit   🎥 편집실 — 내가 찍은 클립으로 숏츠 (edit.js, 계획은 POST /shorts/plan)
 //  GET  /  ·  GET /agent      박비서(음성 비서) 화면 · 그 WebSocket — 서버가 도구 호출을 실행 (agent.js)
+//  GET  /g2 · GET /g2-sdk.js · POST /g2/turn   🕶 안경(Even G2) 실시간 번역 + 추천 답변 (g2.js)
 // 시크릿: DASHSCOPE_API_KEY, DASHSCOPE_WS_HOST, ALLOWED_CODES
 // [필수] Anthropic 호출 없음 — 百炼(알리바바)만 사용
 // =========================================================
@@ -47,6 +48,8 @@ import { briefApi, briefCron, briefMorning, briefGet, studyCron, BRIEF_HTML } fr
 import { magApi, magCron, magGet } from "./mag.js";
 import { airApi, airGet, } from "./air.js";
 import { liveRelay, LIVE_HTML } from "./live.js";
+import { G2_HTML, g2Turn } from "./g2.js";
+import { G2_SDK_JS } from "./g2sdk.js";
 import { memoirApi, memoirGet, memoirPrompt, memoirCron, MEMOIR_HTML } from "./memoir.js";
 import { guestApi, GUEST_HTML } from "./guest.js";
 import { vpnApi, vpnCron, VPN_HTML } from "./vpn.js";
@@ -148,6 +151,8 @@ export default {
       if (url.pathname === "/agent") return await realtime(req, env, ctx, url, true);
       if (url.pathname === "/live/ws") return await liveRelay(req, env, ctx, url, allowed, hash);
       if (url.pathname === "/live" && req.method === "GET") return new Response(LIVE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+      if (url.pathname === "/g2-sdk.js") return new Response(G2_SDK_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
+      if (url.pathname === "/g2" && req.method === "GET") return new Response(G2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/memoir/ws") {
         const code = url.searchParams.get("code") || "";
         const custom = allowed(env, code) ? { app: "memoir", instructions: await memoirPrompt(env, await hash(code), url.searchParams.get("q") || ""), tools: [], silence: 900 } : true;
@@ -210,6 +215,7 @@ export default {
       if (url.pathname === "/usage/data") return json(req, await usageData(env, b));
       if (!env.DASHSCOPE_API_KEY) return json(req, { error: "config", detail: "DASHSCOPE_API_KEY 시크릿 없음" }, 500);
       const h = await hash(String(b.code).trim());
+      if (url.pathname === "/g2/turn") return json(req, await g2Turn(env, b, h));
       if (url.pathname === "/agent/ask") { const out = await agentAsk(env, b, h); ctx.waitUntil(logUse(env, "pb", { ask: 1, ...Object.fromEntries(Object.entries(out.tools || {})) }, 0, h).catch(() => {})); return json(req, out); }
       if (url.pathname.startsWith("/wall/")) return json(req, await wallApi(env, url.pathname, b, h, url.origin));
       if (url.pathname.startsWith("/rehearse/")) return json(req, await rehearseApi(env, url.pathname, b, h)); // 📞 내 상황 리허설
