@@ -16,7 +16,7 @@
 //  GET /shoot  📋 촬영 모드 — 컷 리스트 보며 체크·빈칸 채우기 (shoot.js, POST /shorts/shoot/*)
 //  GET /edit   🎥 편집실 — 내가 찍은 클립으로 숏츠 (edit.js, 계획은 POST /shorts/plan)
 //  GET  /  ·  GET /agent      박비서(음성 비서) 화면 · 그 WebSocket — 서버가 도구 호출을 실행 (agent.js)
-//  GET  /g2 (g2app.js) · GET /g2-sdk.js · POST /g2/turn (g2.js) · POST /g2/day/data (g2day.js)   🕶 안경(Even G2) 한 앱: 오늘(아침·다음 일정) + 통역(번역·대답 2개), /g2/day → /g2
+//  GET  /g2 (g2app.js) · GET /g2/app (설치형 껍데기가 받는 화면 JSON) · GET /g2-sdk.js · POST /g2/turn (g2.js) · POST /g2/day/data (g2day.js)   🕶 안경(Even G2) 한 앱: 오늘(아침·다음 일정) + 통역(번역·대답 2개), /g2/day → /g2
 // 시크릿: DASHSCOPE_API_KEY, DASHSCOPE_WS_HOST, ALLOWED_CODES
 // [필수] Anthropic 호출 없음 — 百炼(알리바바)만 사용
 // =========================================================
@@ -49,7 +49,7 @@ import { magApi, magCron, magGet } from "./mag.js";
 import { airApi, airGet, } from "./air.js";
 import { liveRelay, LIVE_HTML } from "./live.js";
 import { g2TurnRoute } from "./g2.js";
-import { G2_APP_HTML } from "./g2app.js";
+import { G2_APP_HTML, G2_APP_VER } from "./g2app.js";
 import { G2_SDK_JS } from "./g2sdk.js";
 import { g2DayRoute } from "./g2day.js";
 import { memoirApi, memoirGet, memoirPrompt, memoirCron, MEMOIR_HTML } from "./memoir.js";
@@ -158,6 +158,8 @@ export default {
       if (url.pathname === "/g2-sdk.js") return new Response(G2_SDK_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
       if (url.pathname === "/g2/day" && req.method === "GET") return Response.redirect(url.origin + "/g2" + url.search, 302); // 2026-12-11 통역과 한 앱으로
       if (url.pathname === "/g2" && req.method === "GET") return new Response(G2_APP_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+      // 설치형(1.0.3~)은 껍데기 — 열 때마다 이 화면 HTML 을 받아 띄움(출처를 몰라 CORS *). 화면만 고치면 재설치 없이 반영
+      if (url.pathname === "/g2/app" && req.method === "GET") return new Response(JSON.stringify({ v: G2_APP_VER, html: G2_APP_HTML }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-cache", "access-control-allow-origin": "*" } });
       if (url.pathname === "/memoir/ws") {
         const code = url.searchParams.get("code") || "";
         const custom = allowed(env, code) ? { app: "memoir", instructions: await memoirPrompt(env, await hash(code), url.searchParams.get("q") || ""), tools: [], silence: 900 } : true;

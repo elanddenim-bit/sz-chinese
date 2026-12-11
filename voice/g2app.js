@@ -705,7 +705,11 @@ setInterval(function () {
 
 if (CODE) { showApp(); load('시작'); } else gate();
 note2('듣기 시작을 누르세요');
+if (window.__G2FROM === 'cache' || window.__G2FROM === 'bundle') note('서버에 닿지 않아 ' + (window.__G2FROM === 'cache' ? '마지막으로 받은' : '설치 때 넣은') + ' 화면으로 열었어요');
 render();
 initGlasses();
 </script>
 </body></html>`;
+
+// 화면 판(설치형 껍데기가 캐시 비교용으로 씀) — 내용 해시
+export const G2_APP_VER = (() => { let h = 2166136261; for (let i = 0; i < G2_APP_HTML.length; i++) { h ^= G2_APP_HTML.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); })();
