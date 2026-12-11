@@ -26,6 +26,12 @@ id = "5cff0c7000034e1bbdff8cb3433a1ed0"   # sz-voice
 binding = "R2"
 bucket_name = "sz-chinese-video"
 
+# 🤖 일정 대기열(2026-12-11): Claude 가 Cloudflare 커넥터로 ops 에 넣으면 todoCron·/todo/sync 가 To-Do-List 에 반영(voice/todo.js todoAgentRun)
+[[d1_databases]]
+binding = "TODO_Q"
+database_name = "todo-agent"
+database_id = "d8ef341e-eb44-4874-9bbb-ab3e91d46a8c"
+
 # 박비서 도구: 디디 주소록(서비스 바인딩) — 시크릿 DIDI_ACCESS_KEY 와 함께
 [[services]]
 binding = "DIDI"

@@ -152,7 +152,7 @@ export async function todoSync(env, k, force) {
 export async function todoApi(env, path, b) {
   const k = String((b && b.k) || "").trim();
   if (!okKey(k)) return { error: "bad_key" };
-  if (path === "/todo/sync") return todoSync(env, k, !!b.force);
+  if (path === "/todo/sync") { await todoAgentRun(env).catch((e) => console.log("todoAgentRun", e && e.message)); return todoSync(env, k, !!b.force); } // 🤖 대기열 먼저 반영
   if (path === "/todo/status") {
     const doc = await syncDoc(env);
     return { ok: !!doc.ok, at: doc.at || 0, n: doc.n || 0, left: doc.left || 0, err: doc.err || "", cal: doc.cal && doc.cal.name, configured: !!(env.NAVER_ID && env.NAVER_PW), bound: (await env.KV.get("todo:ws")) === k };
@@ -165,6 +165,7 @@ export async function todoApi(env, path, b) {
 export async function todoCron(env) {
   if (!env.NAVER_ID || !env.NAVER_PW) return;
   const k = await env.KV.get("todo:ws"); if (!k) return;
+  await todoAgentRun(env).catch((e) => console.log("todoAgentRun", e && e.message)); // 🤖 Claude 대기열 → TO-DO(그다음 네이버)
   await todoSync(env, k, false);
 }
 
@@ -187,4 +188,171 @@ export async function todoUpcoming(env, n) {
     }
   }
   return out.sort((a, b) => (a.d + (a.t || "00:00")).localeCompare(b.d + (b.t || "00:00"))).slice(0, n || 4);
+}
+
+/* ---------- 🤖 에이전트 대기열(2026-12-11, 소유자 '대화에서 나온 일정을 자동으로 캘린더에') ----------
+ * Claude(Duet)가 Cloudflare 커넥터로 D1 `todo-agent`(바인딩 TODO_Q)의 ops 표에 한 줄을 넣으면, 크론(*\/15)·앱 저장 직후 /todo/sync 가
+ * 이 대기열을 To-Do-List DB(Supabase workdata, 공간 코드는 KV todo:ws)에 반영 → 같은 흐름에서 네이버 동기화. 토큰·시크릿 없음(쓰기 권한 = Cloudflare 계정).
+ *  ops(id, at, op add|update|delete, line(붙여넣기 한 줄 형식), target(항목 id), fields(JSON), src, status new→done|skip|err, result(JSON), done_at)
+ *   add    : line = `날짜 [HH:MM[-HH:MM]] 제목 [@장소] [!]` (앱 parseClaudeSched 와 같은 규칙) → result {id, kind, d, time}
+ *   update : target + (line = 통째로 바꿀 한 줄) 또는 fields {title, date, time, priority high|mid|low, done, start, end} → result {id, kind, d}
+ *   delete : target → result {id, kind}
+ *  items  : 현재 일정·TO-DO 스냅샷(오늘-7 ~ +180일, 일정은 끝난 지 30일까지) — id 찾기·결과 확인용. meta: last_run, snap_at, snap_n.
+ * 실행마다 DB.agSeq+1, 넣거나 고친 항목에 ag=그 번호(추가는 src:'agent'도), 지운 것은 DB.agDel [{id,v,at}] — 앱 saveAll 이 서버 agSeq 가 자기가 읽은 것보다 크면 그 번호보다 새 것만 합친 뒤 저장(덮어쓰기 방지).
+ * 매일(중국 날짜) 첫 쓰기 전에 <공간 코드>-bak-agent 행에 통째 백업. */
+const AG_MAX = 30;
+const cnToday = (ms) => new Date((ms || Date.now()) + 8 * 3600e3).toISOString().slice(0, 10);
+const pad2 = (n) => String(n).padStart(2, "0");
+function agUid(now) { return now.toString(36) + Math.random().toString(36).slice(2, 6); }
+async function saveDb(k, db, rowId, now) {
+  if (!db || typeof db !== "object" || !db.days || typeof db.days !== "object") throw new Error("빈 DB 저장 차단");
+  const r = await fetch(SUPA_URL + "/rest/v1/workdata", { method: "POST",
+    headers: { apikey: SUPA_KEY, authorization: "Bearer " + SUPA_KEY, "x-ws": k, "content-type": "application/json", prefer: "resolution=merge-duplicates" },
+    body: JSON.stringify([{ id: rowId || k, data: db, updated_at: new Date(now || Date.now()).toISOString() }]) });
+  if (!r.ok) throw new Error("supabase 저장 " + r.status + " " + (await r.text().catch(() => "")).slice(0, 120));
+}
+// 앱 parseClaudeSched 와 같은 한 줄 규칙
+export function parseLine(raw, cy) {
+  const dre = /^(?:(20\d{2})[-.\/])?(\d{1,2})[-.\/](\d{1,2})(?:\s*\([^)]*\))?(?:\s*[~\-–]\s*(?:(?:(20\d{2})[-.\/])?(\d{1,2})[-.\/])?(\d{1,2})(?:\s*\([^)]*\))?)?\s+/;
+  const l = String(raw || "").replace(/^[\s\-•·*]+/, "").replace(/\*\*/g, "").trim();
+  const m = l.match(dre); if (!m) return null;
+  const nd = (y, mo, d) => y + "-" + pad2(+mo) + "-" + pad2(+d);
+  const y1 = m[1] || cy, start = nd(y1, m[2], m[3]); let end = start;
+  if (m[6]) { const ey = m[4] || y1, em = m[5] || m[2]; end = nd(ey, em, m[6]); if (end < start) end = nd(+ey + 1, em, m[6]); }
+  if (!DATE_RE.test(start) || isNaN(Date.parse(start)) || isNaN(Date.parse(end))) return null;
+  let rest = l.slice(m[0].length).trim(), pri = "mid";
+  if (/\s*!$/.test(rest)) { pri = "high"; rest = rest.replace(/\s*!$/, ""); }
+  const tm = rest.match(/^(\d{1,2}):(\d{2})(?:\s*[~\-–]\s*(\d{1,2}):(\d{2}))?\s+/);
+  let time = "", endTime = "";
+  if (tm) { if (+tm[1] > 23 || +tm[2] > 59) return null; time = pad2(+tm[1]) + ":" + tm[2]; if (tm[3]) endTime = pad2(+tm[3]) + ":" + tm[4]; rest = rest.slice(tm[0].length).trim(); }
+  if (!rest) return null;
+  if (time && start === end) {
+    let txt = rest; if (endTime) txt = txt.replace(/(\s@|$)/, " (~" + endTime + ")$1");
+    return { kind: "todo", date: start, time, text: txt, priority: pri };
+  }
+  return { kind: "sched", start, end, title: (time ? time + " " : "") + rest };
+}
+const norm40 = (t) => String(t || "").replace(/\s+/g, "").replace(/^\[(메일|위챗)\]/, "").slice(0, 40);
+function findItem(db, id) {
+  if (!id) return null;
+  for (let i = 0; i < (db.sched || []).length; i++) if (db.sched[i] && db.sched[i].id === id) return { kind: "sched", i, s: db.sched[i] };
+  for (const [d, day] of Object.entries(db.days || {})) {
+    const ts = (day && day.todos) || [];
+    for (let i = 0; i < ts.length; i++) if (ts[i] && ts[i].id === id) return { kind: "todo", d, i, t: ts[i] };
+  }
+  return null;
+}
+function dayOf(db, d) { if (!db.days[d] || !Array.isArray(db.days[d].todos)) db.days[d] = Object.assign({ note: "" }, db.days[d] || {}, { todos: (db.days[d] && db.days[d].todos) || [] }); return db.days[d]; }
+function removeItem(db, f) { if (f.kind === "sched") db.sched.splice(f.i, 1); else db.days[f.d].todos.splice(f.i, 1); }
+function putParsed(db, p, id, keep, now, isAdd) {
+  if (p.kind === "todo") {
+    const t = Object.assign({}, keep && keep.kind === "todo" ? { done: !!keep.t.done, doneNote: keep.t.doneNote } : {}, { id, text: p.text, priority: p.priority, time: p.time, ag: db.agSeq || 0 });
+    if (t.done === undefined) t.done = false; if (!t.doneNote) delete t.doneNote;
+    if (isAdd) t.src = "agent"; else if (keep && keep.kind === "todo" && keep.t.src) t.src = keep.t.src;
+    dayOf(db, p.date).todos.push(t);
+    return { id, kind: "todo", d: p.date, time: p.time };
+  }
+  db.sched.push({ id, title: p.title, start: p.start, end: p.end, ag: db.agSeq || 0, ...(isAdd ? { src: "agent" } : {}) });
+  return { id, kind: "sched", d: p.start, end: p.end };
+}
+// 한 건 적용 → {status, result}
+export function applyOp(db, op, now) {
+  if (!db.sched) db.sched = []; if (!db.days) db.days = {};
+  const cy = cnToday(now).slice(0, 4);
+  let fields = {}; try { fields = op.fields ? JSON.parse(op.fields) : {}; } catch { return { status: "err", result: { err: "fields 가 JSON 이 아님" } }; }
+  if (op.op === "add") {
+    const p = parseLine(op.line, cy); if (!p) return { status: "err", result: { err: "한 줄 형식을 못 읽음" } };
+    if (p.kind === "todo") {
+      const dup = ((db.days[p.date] && db.days[p.date].todos) || []).find((x) => x && (x.time || "") === p.time && norm40(x.text) === norm40(p.text));
+      if (dup) return { status: "skip", result: { dup: true, id: dup.id, kind: "todo", d: p.date, time: p.time } };
+    } else {
+      const dup = db.sched.find((x) => x && x.title === p.title && x.start === p.start && x.end === p.end);
+      if (dup) return { status: "skip", result: { dup: true, id: dup.id, kind: "sched", d: p.start } };
+    }
+    const r = putParsed(db, p, agUid(now), null, now, true);
+    db.sched.sort((a, b) => (a.start < b.start ? -1 : 1));
+    return { status: "done", result: r };
+  }
+  const f = findItem(db, op.target);
+  if (!f) return { status: "err", result: { err: "id 를 못 찾음", id: op.target || "" } };
+  if (op.op === "delete") {
+    removeItem(db, f);
+    db.agDel = (db.agDel || []).concat([{ id: op.target, v: db.agSeq || 0, at: now }]).slice(-200);
+    return { status: "done", result: { id: op.target, kind: f.kind } };
+  }
+  if (op.op !== "update") return { status: "err", result: { err: "알 수 없는 op" } };
+  if (op.line) {
+    const p = parseLine(op.line, cy); if (!p) return { status: "err", result: { err: "한 줄 형식을 못 읽음" } };
+    removeItem(db, f);
+    const r = putParsed(db, p, f.kind === "todo" ? f.t.id : f.s.id, f, now, false);
+    if (p.kind === "sched" && f.kind === "sched" && f.s.src) db.sched[db.sched.length - 1].src = f.s.src;
+    db.sched.sort((a, b) => (a.start < b.start ? -1 : 1));
+    return { status: "done", result: r };
+  }
+  if (f.kind === "todo") {
+    const t = f.t;
+    if (fields.title != null) t.text = String(fields.title).slice(0, 300);
+    if (fields.priority && PRI[fields.priority] !== undefined) t.priority = fields.priority;
+    if (fields.done != null) t.done = !!fields.done;
+    if (fields.time !== undefined) { if (fields.time === "" || fields.time === null) delete t.time; else if (/^\d{1,2}:\d{2}$/.test(fields.time)) t.time = pad2(+fields.time.split(":")[0]) + ":" + fields.time.split(":")[1]; else return { status: "err", result: { err: "time 형식" } }; }
+    t.ag = db.agSeq || 0;
+    let d = f.d;
+    if (fields.date && fields.date !== f.d) { if (!DATE_RE.test(fields.date)) return { status: "err", result: { err: "date 형식" } }; removeItem(db, f); dayOf(db, fields.date).todos.push(t); d = fields.date; }
+    return { status: "done", result: { id: t.id, kind: "todo", d, time: t.time || "" } };
+  }
+  const s = f.s;
+  if (fields.title != null) s.title = String(fields.title).slice(0, 300);
+  const st = fields.start || fields.date, en = fields.end || (fields.date && !fields.end ? (s.end === s.start ? fields.date : s.end) : null);
+  if (st) { if (!DATE_RE.test(st)) return { status: "err", result: { err: "start 형식" } }; s.start = st; }
+  if (en) { if (!DATE_RE.test(en)) return { status: "err", result: { err: "end 형식" } }; s.end = en; }
+  if (s.end < s.start) s.end = s.start;
+  s.ag = db.agSeq || 0;
+  db.sched.sort((a, b) => (a.start < b.start ? -1 : 1));
+  return { status: "done", result: { id: s.id, kind: "sched", d: s.start, end: s.end } };
+}
+// 스냅샷 행 [{id,kind,d,end_d,time,title,priority,done,src}]
+export function snapRows(db, now) {
+  const lo = cnToday(now - 7 * 86400e3), hi = cnToday(now + 180 * 86400e3), old = cnToday(now - 30 * 86400e3), rows = [];
+  for (const s of db.sched || []) {
+    if (!s || !s.id || !DATE_RE.test(s.start || "") || !DATE_RE.test(s.end || "") || s.end < old) continue;
+    rows.push({ id: s.id, kind: "sched", d: s.start, end_d: s.end, time: "", title: String(s.title || ""), priority: "", done: 0, src: s.src || "" });
+  }
+  for (const [d, day] of Object.entries(db.days || {})) {
+    if (!DATE_RE.test(d) || d < lo || d > hi) continue;
+    for (const t of (day && day.todos) || []) if (t && t.id) rows.push({ id: t.id, kind: "todo", d, end_d: "", time: t.time || "", title: String(t.text || ""), priority: t.priority || "", done: t.done ? 1 : 0, src: t.src || "" });
+  }
+  return rows;
+}
+async function writeSnap(env, db, now, force) {
+  const rows = snapRows(db, now), h = fnv(JSON.stringify(rows));
+  const meta = (k, v) => env.TODO_Q.prepare("INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v);
+  const st = [meta("last_run", new Date(now).toISOString())];
+  if (force || (await env.KV.get("todo:snaph")) !== h) {
+    st.push(env.TODO_Q.prepare("DELETE FROM items"));
+    const ins = env.TODO_Q.prepare("INSERT OR REPLACE INTO items(id,kind,d,end_d,time,title,priority,done,src) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)");
+    for (const r of rows) st.push(ins.bind(r.id, r.kind, r.d, r.end_d, r.time, r.title, r.priority, r.done, r.src));
+    st.push(meta("snap_at", new Date(now).toISOString()), meta("snap_n", String(rows.length)));
+    await env.TODO_Q.batch(st);
+    await env.KV.put("todo:snaph", h);
+  } else await env.TODO_Q.batch(st);
+}
+// 대기열 처리 + 스냅샷. 반환 {ok, n, done, skip, err}
+export async function todoAgentRun(env) {
+  if (!env.TODO_Q) return { ok: false, err: "no_d1" };
+  const k = await env.KV.get("todo:ws"); if (!k) return { ok: false, err: "no_ws" };
+  const now = Date.now();
+  const rows = ((await env.TODO_Q.prepare("SELECT * FROM ops WHERE status='new' ORDER BY id LIMIT ?1").bind(AG_MAX).all()).results) || [];
+  const db = await loadDb(k); if (!db) return { ok: false, err: "no_db" };
+  const out = { ok: true, n: rows.length, done: 0, skip: 0, err: 0 };
+  if (rows.length) {
+    const today = cnToday(now);
+    if ((await env.KV.get("todo:agbak")) !== today) { await saveDb(k, db, k + "-bak-agent", now); await env.KV.put("todo:agbak", today); }
+    db.agSeq = (db.agSeq || 0) + 1;
+    const res = rows.map((r) => { let x; try { x = applyOp(db, r, now); } catch (e) { x = { status: "err", result: { err: String(e && e.message || e).slice(0, 200) } }; } out[x.status === "done" ? "done" : x.status === "skip" ? "skip" : "err"]++; return { r, x }; });
+    if (out.done) { db.agAt = now; await saveDb(k, db, k, now); }
+    const up = env.TODO_Q.prepare("UPDATE ops SET status=?1, result=?2, done_at=?3 WHERE id=?4");
+    await env.TODO_Q.batch(res.map(({ r, x }) => up.bind(x.status, JSON.stringify(x.result || {}), new Date(now).toISOString(), r.id)));
+  }
+  await writeSnap(env, db, now, rows.length > 0);
+  return out;
 }
