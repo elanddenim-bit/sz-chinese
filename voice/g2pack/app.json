@@ -1,0 +1,16 @@
+{
+  "package_id": "net.zhnote.g2day",
+  "edition": "202601",
+  "name": "G2 오늘",
+  "version": "1.0.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "박비서 서버(voice.zhnote.net)에서 오늘 할 일·다음 일정·아침 요약을 받아 옵니다.",
+      "whitelist": ["https://voice.zhnote.net"]
+    }
+  ],
+  "supported_languages": ["ko", "en"]
+}

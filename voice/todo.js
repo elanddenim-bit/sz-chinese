@@ -21,7 +21,7 @@ function fnv(s) { let h = 0x811c9dc5; for (const c of new TextEncoder().encode(s
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const okKey = (k) => k.length >= 10 && k.length <= 80 && /^[\w-]+$/.test(k);
 
-async function loadDb(k) {
+export async function loadDb(k) {
   const r = await fetch(SUPA_URL + "/rest/v1/workdata?id=eq." + encodeURIComponent(k) + "&select=data", {
     headers: { apikey: SUPA_KEY, authorization: "Bearer " + SUPA_KEY, "x-ws": k }, cf: { cacheTtl: 0 } });
   if (!r.ok) throw new Error("supabase " + r.status);

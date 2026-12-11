@@ -17,6 +17,7 @@
 //  GET /edit   🎥 편집실 — 내가 찍은 클립으로 숏츠 (edit.js, 계획은 POST /shorts/plan)
 //  GET  /  ·  GET /agent      박비서(음성 비서) 화면 · 그 WebSocket — 서버가 도구 호출을 실행 (agent.js)
 //  GET  /g2 · GET /g2-sdk.js · POST /g2/turn   🕶 안경(Even G2) 실시간 번역 + 추천 답변 (g2.js)
+//  GET  /g2/day · POST /g2/day/data   🕶 안경(Even G2) 아침 화면 + 다음 일정 (g2day.js)
 // 시크릿: DASHSCOPE_API_KEY, DASHSCOPE_WS_HOST, ALLOWED_CODES
 // [필수] Anthropic 호출 없음 — 百炼(알리바바)만 사용
 // =========================================================
@@ -50,6 +51,7 @@ import { airApi, airGet, } from "./air.js";
 import { liveRelay, LIVE_HTML } from "./live.js";
 import { G2_HTML, g2Turn } from "./g2.js";
 import { G2_SDK_JS } from "./g2sdk.js";
+import { G2DAY_HTML, g2DayRoute } from "./g2day.js";
 import { memoirApi, memoirGet, memoirPrompt, memoirCron, MEMOIR_HTML } from "./memoir.js";
 import { guestApi, GUEST_HTML } from "./guest.js";
 import { vpnApi, vpnCron, VPN_HTML } from "./vpn.js";
@@ -143,6 +145,7 @@ export default {
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    if (url.pathname === "/g2/day/data") return await g2DayRoute(req, env, allowed, hash); // 🕶 G2 오늘 — 비공개 빌드 출처를 몰라 CORS * (자기 응답)
     if (req.method === "OPTIONS") return new Response(null, { headers: cors(req) });
     if (req.method === "GET" && /^\/[A-Za-z]+\/?$/.test(url.pathname) && /[A-Z]/.test(url.pathname)) return Response.redirect(url.origin + url.pathname.toLowerCase() + url.search, 301); // /GUEST 처럼 대문자로 쳐도 열리게
     try {
@@ -152,6 +155,7 @@ export default {
       if (url.pathname === "/live/ws") return await liveRelay(req, env, ctx, url, allowed, hash);
       if (url.pathname === "/live" && req.method === "GET") return new Response(LIVE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/g2-sdk.js") return new Response(G2_SDK_JS, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=86400" } });
+      if (url.pathname === "/g2/day" && req.method === "GET") return new Response(G2DAY_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/g2" && req.method === "GET") return new Response(G2_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
       if (url.pathname === "/memoir/ws") {
         const code = url.searchParams.get("code") || "";
