@@ -347,9 +347,9 @@ export async function todoAgentRun(env) {
   if (rows.length) {
     const today = cnToday(now);
     if ((await env.KV.get("todo:agbak")) !== today) { await saveDb(k, db, k + "-bak-agent", now); await env.KV.put("todo:agbak", today); }
-    db.agSeq = (db.agSeq || 0) + 1;
+    db.agSeq = Math.max(db.agSeq || 0, +(await env.KV.get("todo:agseq")) || 0) + 1; // 예전 앱이 덮어써 번호가 사라져도 계속 오르게
     const res = rows.map((r) => { let x; try { x = applyOp(db, r, now); } catch (e) { x = { status: "err", result: { err: String(e && e.message || e).slice(0, 200) } }; } out[x.status === "done" ? "done" : x.status === "skip" ? "skip" : "err"]++; return { r, x }; });
-    if (out.done) { db.agAt = now; await saveDb(k, db, k, now); }
+    if (out.done) { db.agAt = now; await saveDb(k, db, k, now); await env.KV.put("todo:agseq", String(db.agSeq)); }
     const up = env.TODO_Q.prepare("UPDATE ops SET status=?1, result=?2, done_at=?3 WHERE id=?4");
     await env.TODO_Q.batch(res.map(({ r, x }) => up.bind(x.status, JSON.stringify(x.result || {}), new Date(now).toISOString(), r.id)));
   }
