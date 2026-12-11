@@ -83,7 +83,7 @@ async function g2Reply(env, text, lang, hist) {
   (Array.isArray(hist) ? hist : []).slice(-3).forEach((h) => {
     const a = String((h && h.src) || "").replace(/\s+/g, " ").trim().slice(0, 100);
     const b = String((h && h.ko) || "").replace(/\s+/g, " ").trim().slice(0, 100);
-    if (a) prev.push("상대: " + a + (b ? " → 나(한국어): " + b : ""));
+    if (a) prev.push(h && h.me ? "나(한국어로 말함): " + a + (b ? " → 상대에게 한 말: " + b : "") : "상대: " + a + (b ? " → 나(한국어): " + b : ""));
   });
   let user = "";
   if (prev.length) user += "직전 대화(오래된 것부터):\n" + prev.join("\n") + "\n\n";
@@ -109,8 +109,51 @@ async function g2Reply(env, text, lang, hist) {
   return { ko: clean(o.ko, 300), tip: clean(o.tip, 60), replies };
 }
 
+// 내 말 모드(2026-12-11 소유자 '1번 먼저 해 줘'): 사용자가 한국어로 한 말 → 상대 언어로 바로 말할 문장 2개
+const G2_ME_SYS = [
+  "너는 한국인의 통역 도우미다. 사용자가 스마트 안경을 쓰고 상대에게 하고 싶은 말을 한국어로 방금 말했다.",
+  "상대 언어: {LANG}. 그 말을 사용자가 그대로 읽어서 말할 수 있는 상대 언어 문장 2개로 바꾼다.",
+  "① 뜻을 그대로 살린 자연스러운 문장 ② 같은 뜻을 더 짧고 쉽게(또는 업무 자리에 맞게 더 정중하게).",
+  "원문에 없는 숫자·가격·날짜·약속을 더하지 않는다. 음성 인식 결과라 오타·띄어쓰기가 틀릴 수 있으니 뜻을 살려 읽는다.",
+  "pron: 중국어는 병음(성조 숫자 없이 띄어 씀), 스페인어는 한국어 발음, 영어는 빈 문자열.",
+  "ko: 그 문장을 다시 한국어로 옮긴 뜻(사용자가 맞게 말하는지 확인용, 짧게).",
+  'JSON만 출력: {"replies":[{"text":"상대 언어","pron":"","ko":"한국어 뜻"},{"text":"","pron":"","ko":""}]}',
+].join("\n");
+
+async function g2Mine(env, text, lang, hist) {
+  const msgs = [{ role: "system", content: G2_ME_SYS.replace("{LANG}", G2_LANG_KO[lang] + "(" + lang + ")") }];
+  const prev = [];
+  (Array.isArray(hist) ? hist : []).slice(-3).forEach((h) => {
+    const a = String((h && h.src) || "").replace(/\s+/g, " ").trim().slice(0, 100);
+    if (a) prev.push((h && h.me ? "나: " : "상대: ") + a);
+  });
+  let user = "";
+  if (prev.length) user += "직전 대화(오래된 것부터, 말투·맥락 참고용):\n" + prev.join("\n") + "\n\n";
+  user += "내가 하고 싶은 말(한국어):\n" + text;
+  msgs.push({ role: "user", content: user });
+  const body = { model: env.G2_MODEL || "qwen3.8-flash", messages: msgs, temperature: 0.2, response_format: { type: "json_object" }, enable_thinking: false };
+  let j;
+  try { j = await g2Post(env, body); }
+  catch (e) {
+    if (!/response_format|json/i.test(String((e && e.message) || ""))) throw e;
+    delete body.response_format;
+    j = await g2Post(env, body);
+  }
+  const raw = g2Say(j);
+  const a = raw.indexOf("{"), z = raw.lastIndexOf("}");
+  let o = {};
+  if (a >= 0 && z > a) { try { o = JSON.parse(raw.slice(a, z + 1)); } catch {} }
+  const clean = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+  const replies = (Array.isArray(o.replies) ? o.replies : [])
+    .map((r) => ({ text: clean(r && r.text, 120), pron: lang === "en" ? "" : clean(r && r.pron, 120), ko: clean(r && r.ko, 120) }))
+    .filter((r) => r.text)
+    .slice(0, 2);
+  return { ko: "", tip: "", replies };
+}
+
 export async function g2Turn(env, b, h) {
   const lang = b.lang === "es" || b.lang === "en" ? b.lang : "zh";
+  const me = b.me === true;
   const cap = Number(env.G2_DAY_MAX) || 400;
   const key = "g2:" + g2Day() + ":" + h;
   const used = Number(await env.KV.get(key)) || 0;
@@ -123,15 +166,15 @@ export async function g2Turn(env, b, h) {
     const wav = String(b.wav || "").replace(/^data:[^,]+,/, "");
     if (wav.length < 1600) throw gerr("no_audio", "오디오가 비었습니다.", 400);
     if (wav.length > 12e6) throw gerr("too_big", "오디오가 너무 깁니다.", 400);
-    text = await g2Asr(env, wav, lang);
+    text = await g2Asr(env, wav, me ? "ko" : lang);
     asrMs = Date.now() - t0;
-    if (!text) return { original: "", lang, ko: "", replies: [], note: "no_speech", ms: { asr: asrMs, llm: 0 } };
+    if (!text) return { original: "", lang, me, ko: "", replies: [], note: "no_speech", ms: { asr: asrMs, llm: 0 } };
   }
   const t1 = Date.now();
-  const out = await g2Reply(env, text, lang, b.hist);
+  const out = me ? await g2Mine(env, text, lang, b.hist) : await g2Reply(env, text, lang, b.hist);
   const llmMs = Date.now() - t1;
   await env.KV.put(key, String(used + 1), { expirationTtl: 2 * 86400 }).catch(() => {});
-  return { original: text, lang, ko: out.ko, tip: out.tip, replies: out.replies, ms: { asr: asrMs, llm: llmMs } };
+  return { original: text, lang, me, ko: out.ko, tip: out.tip, replies: out.replies, ms: { asr: asrMs, llm: llmMs } };
 }
 
 // 화면은 2026-12-11 '오늘'과 합쳐 voice/g2app.js 의 G2_APP_HTML 로 옮김(GET /g2).

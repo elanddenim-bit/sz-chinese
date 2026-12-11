@@ -73,17 +73,19 @@ pre#lens{background:#061209;border:var(--bw) solid var(--k);box-shadow:var(--sh)
     <div id="pTalk" class="hide">
       <div class="bc" style="margin-top:14px">
         <button id="go" class="bb r big">듣기 시작</button>
+        <button id="meb" class="bb big" style="margin-top:10px">🗣 내 말 (한국어로 말하기)</button>
         <div class="row"><span class="lb">상대 언어</span><span id="langCh"><button class="bp" data-v="zh">🇨🇳 중국어</button> <button class="bp" data-v="es">🇪🇸 스페인어</button> <button class="bp" data-v="en">🇺🇸 영어</button></span></div>
         <div class="row"><span class="lb">마이크</span><span id="micCh"><button class="bp" data-v="glasses">안경</button> <button class="bp" data-v="phone">폰</button></span></div>
         <div class="lvl"><i id="lvl"></i></div>
         <div class="st" id="st2"></div>
       </div>
       <div id="list"></div>
-      <div class="man"><input class="bi" id="mi" placeholder="직접 입력해 번역·대답 받기" autocomplete="off"><button class="bb o" id="ms">보내기</button></div>
+      <div class="man"><input class="bi" id="mi" placeholder="직접 입력 — 한글로 쓰면 내 말로 바꿔 줌" autocomplete="off"><button class="bb o" id="ms">보내기</button></div>
       <div class="bl"><b>쓰는 법</b></div>
       <div class="hint">
         <b>탭</b> — 듣기 멈춤(지금까지 한 말 보냄) / 다시 시작 · <b>위/아래 스와이프</b> — 지난 대화<br>
         <b>두 번 탭</b> — 오늘 화면으로(마이크 끔)<br>
+        <b>길게 누르기</b>(또는 위 🗣 내 말 버튼) — 내 말: 하고 싶은 말을 한국어로 하면 상대 언어 문장 2개(병음·뜻)로 바꿔 줍니다. 한 번 말하면 다시 상대 말 듣기로 돌아가요<br>
         상대 말 한국어 번역과 바로 쓸 대답 2개. 카드를 누르면 대답을 복사합니다.
       </div>
     </div>
@@ -114,6 +116,7 @@ var D = null, lastOk = 0, err = '', loading = false, view = '', idx = 0, chosen 
 try { var c0 = JSON.parse(localStorage.getItem('g2day-cache') || 'null'); if (c0 && c0.data) { D = c0.data; lastOk = c0.t || 0; } } catch (e) {}
 // 통역
 var listening = false, busy = false, queue = [], turns = [], viewIdx = -1, lastErr = '';
+var meArm = 0; // 내 말 대기(시각) — 다음 한 마디를 한국어로 받아 상대 언어로
 var actx = null, node = null, media = null, vad = null;
 
 // ---------- 글자 폭(안경 firmware 글꼴 어림: 좁은 글자 13px, 한글·한자 24px) ----------
@@ -233,25 +236,60 @@ function talkLines() {
   var t = null;
   if (viewIdx >= 0 && turns[viewIdx]) t = turns[viewIdx];
   else if (turns.length) t = turns[turns.length - 1];
-  var head = lastErr ? '! ' + lastErr : busy ? '◌ 번역 중' : listening ? '● 듣는 중' : '■ 멈춤';
-  var tail = ' ' + LANG.toUpperCase() + '→KO';
+  var head = lastErr ? '! ' + lastErr : meArm ? '● 내 말 듣는 중' : busy ? '◌ 번역 중' : listening ? '● 듣는 중' : '■ 멈춤';
+  var tail = (meArm || (t && t.me)) ? ' KO→' + LANG.toUpperCase() : ' ' + LANG.toUpperCase() + '→KO';
   if (t && t.sec) tail += ' ' + t.sec + 's';
   if (viewIdx >= 0) tail += ' ' + (viewIdx + 1) + '/' + turns.length;
   var out = [fit(head + tail)];
+  if (meArm) {
+    out.push('하고 싶은 말을 한국어로 하세요');
+    out.push(fit('끝나면(0.9초 조용) ' + ({ zh: '중국어', es: '스페인어', en: '영어' })[LANG] + ' 문장 2개로 바꿔 줍니다'));
+    return out;
+  }
   if (!t) {
     out.push('상대 말을 한국어로, 바로 쓸 대답 2개까지');
     out.push(listening ? '탭: 멈춤 · 두 번 탭: 오늘 화면' : '탭: 듣기 시작 · 두 번 탭: 오늘 화면');
+    out.push('길게 누르기: 내 말(한국어 → ' + LANG.toUpperCase() + ')');
     if (bridgeFailed) out.push('안경 없음 · 이 폰 화면으로 쓰세요');
     return out;
   }
-  out.push(fit('[상대] ' + t.src));
+  out.push(fit((t.me ? '[나] ' : '[상대] ') + t.src));
   var rs = (t.replies || []).slice(0, 2), rl = [];
   for (var r = 0; r < rs.length; r++) {
     rl.push(fit((r + 1) + ') ' + rs[r].text));
     if (rs[r].pron) rl.push(fit('   ' + rs[r].pron));
     rl.push(fit('   ' + (rs[r].ko || '')));
   }
-  if (!rs.length) rl.push('(대답 없음)');
+  if (!rs.length) rl.push(t.me ? '(바꾼 문장 없음)' : '(대답 없음)');
+  if (t.me) {
+    // 낱말 단위 줄바꿈(한자·한글은 글자 단위), 둘째 줄부터 들여쓰기, 넘치면 …
+    var ww = function (first, str, n) {
+      var toks = String(str || '').replace(/\s+/g, ' ').trim().match(/[\u2E80-\uFFFF]|[^\s\u2E80-\uFFFF]+|\s/g) || [];
+      var ls = [], cur = first, k;
+      for (k = 0; k < toks.length; k++) {
+        var tk = toks[k];
+        if (px(cur + tk) > W && cur.trim()) {
+          if (ls.length === n - 1) { ls.push(fit(cur + toks.slice(k).join(''))); return ls; }
+          ls.push(cur.replace(/ +$/, '')); cur = '   ';
+          if (tk === ' ') continue;
+        }
+        cur += tk;
+      }
+      ls.push(fit(cur));
+      return ls;
+    };
+    // 내 말: 1번 문장은 길면 2줄까지(병음도), 2번은 남는 줄에 들어갈 때만
+    var ml = [], r0 = rs[0];
+    if (r0) {
+      ml = ml.concat(ww('1) ', r0.text, 2));
+      if (r0.pron) ml = ml.concat(ww('   ', r0.pron, 2));
+      if (r0.ko) ml.push(fit('   ' + r0.ko));
+      var r1 = rs[1], more = [];
+      if (r1) { more.push(fit('2) ' + r1.text)); if (r1.pron) more.push(fit('   ' + r1.pron)); if (r1.ko) more.push(fit('   ' + r1.ko)); }
+      if (out.length + ml.length + more.length <= 9) ml = ml.concat(more);
+    } else ml.push('(바꾼 문장 없음)');
+    return out.concat(ml).slice(0, 9);
+  }
   // 안경은 9줄까지(10줄째 잘림) — 대답이 길면 번역을 1줄로
   var ko = wrap(t.ko || '(번역 없음)', Math.max(1, Math.min(2, 9 - 2 - rl.length)));
   for (var k = 0; k < ko.length; k++) out.push(ko[k]);
@@ -317,8 +355,14 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function 
 function addCard(t, i) {
   var d = document.createElement('div');
   d.className = 'bc card';
-  var h = '<div class="src">' + esc(t.src) + (t.sec ? ' · ' + t.sec + 's' : '') + '</div>';
-  h += '<div class="ko">' + esc(t.ko || '(번역 없음)') + '</div>';
+  var h;
+  if (t.me) {
+    h = '<div class="src">🗣 내 말 · 한국어 → ' + ({ zh: '중국어', es: '스페인어', en: '영어' })[t.lang || LANG] + (t.sec ? ' · ' + t.sec + 's' : '') + '</div>';
+    h += '<div class="ko">' + esc(t.src) + '</div>';
+  } else {
+    h = '<div class="src">' + esc(t.src) + (t.sec ? ' · ' + t.sec + 's' : '') + '</div>';
+    h += '<div class="ko">' + esc(t.ko || '(번역 없음)') + '</div>';
+  }
   if (t.replies && t.replies.length) {
     h += '<div class="rep">';
     for (var k = 0; k < t.replies.length; k++) {
@@ -346,6 +390,8 @@ function chipSync() {
   for (i = 0; i < ms.length; i++) ms[i].className = 'bp' + (ms[i].getAttribute('data-v') === MIC ? ' on' : '');
   $('go').textContent = listening ? '■ 멈추기' : '듣기 시작';
   $('go').className = 'bb big ' + (listening ? 'k' : 'r');
+  $('meb').textContent = meArm ? '🗣 지금 한국어로 말하세요 (누르면 취소)' : '🗣 내 말 (한국어로 말하기)';
+  $('meb').className = 'bb big' + (meArm ? ' y' : '');
 }
 
 // ---------- 통역: 오디오 ----------
@@ -370,6 +416,7 @@ function pushPcm(i16) {
   for (i = 0; i < n; i++) { v = i16[i]; sum += v * v; }
   var rms = Math.sqrt(sum / n);
   level(rms);
+  if (meArm && !vad.inSpeech && Date.now() - meArm > 12000) { meArm = 0; note2('내 말 취소 — 12초 동안 말이 없었어요'); chipSync(); render(); }
   var thr = Math.max(340, vad.noise * 3);
   if (rms > thr) {
     if (!vad.inSpeech) { vad.inSpeech = true; vad.speech = 0; vad.sil = 0; vad.frames = vad.pre.slice(); vad.pre = []; }
@@ -397,8 +444,10 @@ function flushSeg() {
   if (!n) return;
   var all = new Int16Array(n), o = 0;
   for (i = 0; i < frames.length; i++) { all.set(frames[i], o); o += frames[i].length; }
-  if (queue.length >= 2) { note2('처리 중 — 방금 말은 건너뜀'); return; }
-  queue.push(all);
+  var mine = !!meArm;
+  if (queue.length >= 2 && !mine) { note2('처리 중 — 방금 말은 건너뜀'); return; }
+  meArm = 0; chipSync();
+  queue.push({ pcm: all, me: mine });
   pump();
 }
 function b64(u) {
@@ -472,7 +521,7 @@ function startListen() {
 }
 function stopListen() {
   if (listening) flushSeg();
-  listening = false; vad = null; level(0);
+  listening = false; vad = null; level(0); meArm = 0;
   try { if (bridge && pageReady) bridge.audioControl(false); } catch (e) {}
   stopPhoneMic();
   note2('멈췄습니다. 탭하거나 듣기 시작을 누르면 다시 듣습니다');
@@ -480,7 +529,7 @@ function stopListen() {
 }
 
 // ---------- 통역: 서버 ----------
-function histOf() { return turns.slice(-3).map(function (t) { return { src: t.src, ko: t.ko }; }); }
+function histOf() { return turns.slice(-3).map(function (t) { return t.me ? { src: t.src, ko: (t.replies[0] || {}).text || '', me: true } : { src: t.src, ko: t.ko }; }); }
 function ask(body) {
   if (!CODE) { gate(); return Promise.reject(new Error('초대 코드 없음')); }
   var ac = new AbortController(), to = setTimeout(function () { ac.abort(); }, 32000);
@@ -496,9 +545,9 @@ function ask(body) {
 }
 function pump() {
   if (busy || !queue.length) return;
-  var pcm = queue.shift();
-  busy = true; note2('번역 중…'); render();
-  ask({ code: CODE, lang: LANG, wav: wav64(pcm), hist: histOf() }).then(function (j) {
+  var it = queue.shift();
+  busy = true; note2(it.me ? '내 말 바꾸는 중…' : '번역 중…'); render();
+  ask({ code: CODE, lang: LANG, me: it.me, wav: wav64(it.pcm), hist: histOf() }).then(function (j) {
     if (!j.original) note2('못 들었습니다 — 다시 말해 주세요');
     else { addTurn(j); note2(''); }
   }).catch(function (e) { lastErr = String(e.message || e).slice(0, 40); note2('오류: ' + lastErr); })
@@ -507,7 +556,7 @@ function pump() {
 function addTurn(j) {
   var ms = j.ms || {};
   var sec = Math.max(1, Math.round(((ms.asr || 0) + (ms.llm || 0)) / 1000));
-  var t = { src: j.original, ko: j.ko, tip: j.tip || '', replies: j.replies || [], sec: sec, at: Date.now() };
+  var t = { src: j.original, ko: j.ko, tip: j.tip || '', replies: j.replies || [], sec: sec, at: Date.now(), me: !!j.me, lang: j.lang };
   turns.push(t);
   if (turns.length > 60) turns.shift();
   viewIdx = -1; lastErr = '';
@@ -517,20 +566,33 @@ function addTurn(j) {
 function sendText() {
   var el = $('mi'), text = el.value.trim();
   if (!text) return;
-  el.value = ''; busy = true; note2('번역 중…'); render();
-  ask({ code: CODE, lang: LANG, text: text, hist: histOf() }).then(function (j) {
+  var mine = /[\uAC00-\uD7A3]/.test(text); // 한글로 쓰면 내 말
+  el.value = ''; busy = true; note2(mine ? '내 말 바꾸는 중…' : '번역 중…'); render();
+  ask({ code: CODE, lang: LANG, me: mine, text: text, hist: histOf() }).then(function (j) {
     if (j.original) addTurn(j); note2('');
   }).catch(function (e) { lastErr = String(e.message || e).slice(0, 40); note2('오류: ' + lastErr); })
     .then(function () { busy = false; render(); });
 }
 
 // ---------- 안경 이벤트 ----------
-// 0 탭 · 1 위로 · 2 아래로 · 3 두 번 탭 · 4 앱으로 돌아옴 · 5 나감
+// 내 말: 다음 한 마디를 한국어로 받아 상대 언어 문장으로. 듣고 있지 않으면 듣기도 시작.
+function armMe() {
+  if (!CODE) { gate(); return; }
+  if (MODE !== 'talk') setMode('talk', false);
+  if (vad && vad.inSpeech) flushSeg(); // 상대가 하던 말은 상대 말로 먼저 보냄
+  meArm = Date.now(); viewIdx = -1; lastErr = '';
+  if (!listening) startListen();
+  note2('🗣 한국어로 말하세요 — 끝나면(0.9초 조용) 상대 언어로 바꿔 줍니다');
+  chipSync(); render();
+}
+// 0 탭 · 1 위로 · 2 아래로 · 3 두 번 탭 · 4 앱으로 돌아옴 · 5 나감 · 9 길게 누름 · 10 길게 누름 뗌 (SDK 0.0.16 OsEventTypeList)
 function onKey(type) {
   var now = Date.now();
   if (type === 3) { setMode(MODE === 'talk' ? 'today' : 'talk', true); return; }
+  if (type === 9) { armMe(); return; }
+  if (type === 10) { if (meArm && vad && vad.inSpeech) flushSeg(); return; }
   if (type === 4) { if (MODE === 'today') maybeLoad('돌아옴'); else render(); return; }
-  if (type === 5 || type === 6 || type === 7 || type === 8 || type === 9 || type === 10) return;
+  if (type === 5 || type === 6 || type === 7 || type === 8) return;
   if (MODE === 'talk') {
     if (type === 1 || type === 2) {
       if (now - scrollLock < 400 || !turns.length) return;
@@ -619,6 +681,7 @@ $('off').onclick = function () {
 };
 $('go').onclick = function () { if (!CODE) { gate(); return; } if (listening) stopListen(); else startListen(); };
 $('ms').onclick = sendText;
+$('meb').onclick = function () { if (meArm) { meArm = 0; note2('내 말 취소'); chipSync(); render(); return; } armMe(); };
 $('mi').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendText(); });
 (function chips() {
   var i, ls = $('langCh').children, ms = $('micCh').children;
