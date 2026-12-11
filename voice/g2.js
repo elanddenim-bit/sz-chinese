@@ -43,7 +43,7 @@ async function g2Post(env, body, hst, ms = 30000) {
 
 const g2Say = (j) => String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "").trim();
 
-// 음성 인식 — 中文(zh)·스페인어(es). 업무공간 주소가 모델을 모르면 공용 주소로 한 번 더
+// 음성 인식 — 中文(zh)·스페인어(es)·영어(en). 업무공간 주소가 모델을 모르면 공용 주소로 한 번 더
 async function g2Asr(env, wav, lang) {
   const body = {
     model: env.G2_ASR_MODEL || "qwen3-asr-flash",
@@ -67,16 +67,18 @@ const G2_SYS = [
   "할 일 두 가지.",
   "1) 상대가 한 말을 자연스러운 한국어로 번역한다. 존댓말, 뜻 위주로 짧게, 원문에 없는 내용은 넣지 않는다.",
   "2) 사용자가 바로 말할 수 있는 대답 2개를 상대 언어로 만든다.",
-  "대답 규칙: 실제 대화에서 바로 쓰는 한 문장. 중국어는 8~18자, 스페인어는 3~10단어.",
+  "대답 규칙: 실제 대화에서 바로 쓰는 한 문장. 중국어는 8~18자, 스페인어·영어는 3~10단어.",
   "두 개는 성격이 달라야 한다(예: ① 확인·동의 ② 되묻기 / ① 정중한 거절 ② 대안 제시 / ① 금액 확인 ② 일정 제안).",
   "숫자·가격·날짜·약속을 단정하지 않는다. 모르면 '확인해 보겠다' 쪽으로 말한다.",
   "인사·감사·사과처럼 대답이 필요 없는 말에도 자연스럽게 받아치는 말을 준다.",
-  "병음(zh)은 성조 숫자 없이 띄어 쓴다. 스페인어 발음(pron)은 한국어로 적는다(예: 씽 쿠일리에르 까르따).",
+  "병음(zh)은 성조 숫자 없이 띄어 쓴다. 스페인어 발음(pron)은 한국어로 적는다(예: 씽 쿠일리에르 까르따). 영어는 pron 을 빈 문자열로 둔다.",
   'JSON만 출력: {"ko":"번역","tip":"상대가 원하는 것 한 줄(한국어, 15자 이내)","replies":[{"text":"상대 언어","pron":"병음 또는 한국어 발음","ko":"한국어 뜻"},{"text":"","pron":"","ko":""}]}',
 ].join("\n");
 
+const G2_LANG_KO = { zh: "중국어", es: "스페인어", en: "영어" };
+
 async function g2Reply(env, text, lang, hist) {
-  const msgs = [{ role: "system", content: G2_SYS.replace("{LANG}", lang === "es" ? "스페인어(es)" : "중국어(zh)") }];
+  const msgs = [{ role: "system", content: G2_SYS.replace("{LANG}", G2_LANG_KO[lang] + "(" + lang + ")") }];
   const prev = [];
   (Array.isArray(hist) ? hist : []).slice(-3).forEach((h) => {
     const a = String((h && h.src) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -85,7 +87,7 @@ async function g2Reply(env, text, lang, hist) {
   });
   let user = "";
   if (prev.length) user += "직전 대화(오래된 것부터):\n" + prev.join("\n") + "\n\n";
-  user += "이번 상대 발언(" + (lang === "es" ? "스페인어" : "중국어") + " 원문):\n" + text;
+  user += "이번 상대 발언(" + G2_LANG_KO[lang] + " 원문):\n" + text;
   msgs.push({ role: "user", content: user });
   const body = { model: env.G2_MODEL || "qwen3.8-flash", messages: msgs, temperature: 0.3, response_format: { type: "json_object" }, enable_thinking: false };
   let j;
@@ -101,14 +103,14 @@ async function g2Reply(env, text, lang, hist) {
   if (a >= 0 && b > a) { try { o = JSON.parse(raw.slice(a, b + 1)); } catch {} }
   const clean = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
   const replies = (Array.isArray(o.replies) ? o.replies : [])
-    .map((r) => ({ text: clean(r && r.text, 80), pron: clean(r && r.pron, 80), ko: clean(r && r.ko, 120) }))
+    .map((r) => ({ text: clean(r && r.text, 80), pron: lang === "en" ? "" : clean(r && r.pron, 80), ko: clean(r && r.ko, 120) }))
     .filter((r) => r.text)
     .slice(0, 2);
   return { ko: clean(o.ko, 300), tip: clean(o.tip, 60), replies };
 }
 
 export async function g2Turn(env, b, h) {
-  const lang = b.lang === "es" ? "es" : "zh";
+  const lang = b.lang === "es" || b.lang === "en" ? b.lang : "zh";
   const cap = Number(env.G2_DAY_MAX) || 400;
   const key = "g2:" + g2Day() + ":" + h;
   const used = Number(await env.KV.get(key)) || 0;

@@ -73,7 +73,7 @@ pre#lens{background:#061209;border:var(--bw) solid var(--k);box-shadow:var(--sh)
     <div id="pTalk" class="hide">
       <div class="bc" style="margin-top:14px">
         <button id="go" class="bb r big">듣기 시작</button>
-        <div class="row"><span class="lb">상대 언어</span><span id="langCh"><button class="bp" data-v="zh">🇨🇳 중국어</button> <button class="bp" data-v="es">🇪🇸 스페인어</button></span></div>
+        <div class="row"><span class="lb">상대 언어</span><span id="langCh"><button class="bp" data-v="zh">🇨🇳 중국어</button> <button class="bp" data-v="es">🇪🇸 스페인어</button> <button class="bp" data-v="en">🇺🇸 영어</button></span></div>
         <div class="row"><span class="lb">마이크</span><span id="micCh"><button class="bp" data-v="glasses">안경</button> <button class="bp" data-v="phone">폰</button></span></div>
         <div class="lvl"><i id="lvl"></i></div>
         <div class="st" id="st2"></div>
@@ -104,7 +104,7 @@ var $ = function (i) { return document.getElementById(i); };
 var CODE = '', LANG = 'zh', MIC = 'glasses', MODE = 'today';
 try { CODE = localStorage.getItem('pb-code') || ''; } catch (e) {}
 try { var q = new URLSearchParams(location.search).get('code'); if (q) { CODE = q.trim(); localStorage.setItem('pb-code', CODE); } } catch (e) {}
-try { var l = localStorage.getItem('g2-lang'); if (l === 'es' || l === 'zh') LANG = l; } catch (e) {}
+try { var l = localStorage.getItem('g2-lang'); if (l === 'es' || l === 'zh' || l === 'en') LANG = l; } catch (e) {}
 try { var m = localStorage.getItem('g2-mic'); if (m === 'phone' || m === 'glasses') MIC = m; } catch (e) {}
 try { if (new URLSearchParams(location.search).get('mode') === 'talk') MODE = 'talk'; } catch (e) {}
 
@@ -234,7 +234,7 @@ function talkLines() {
   if (viewIdx >= 0 && turns[viewIdx]) t = turns[viewIdx];
   else if (turns.length) t = turns[turns.length - 1];
   var head = lastErr ? '! ' + lastErr : busy ? '◌ 번역 중' : listening ? '● 듣는 중' : '■ 멈춤';
-  var tail = (LANG === 'es' ? ' ES→KO' : ' ZH→KO');
+  var tail = ' ' + LANG.toUpperCase() + '→KO';
   if (t && t.sec) tail += ' ' + t.sec + 's';
   if (viewIdx >= 0) tail += ' ' + (viewIdx + 1) + '/' + turns.length;
   var out = [fit(head + tail)];
