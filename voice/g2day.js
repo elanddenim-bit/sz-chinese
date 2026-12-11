@@ -146,7 +146,7 @@ pre#lens{background:#061209;border:var(--bw) solid var(--k);box-shadow:var(--sh)
 <header class="bh"><a class="bq" href="https://voice.zhnote.net/hub" aria-label="도구함">‹</a><div style="flex:1"><h1 class="ttl ko">G2 오늘</h1><div class="sub" id="conn">연결 중…</div></div></header>
 <div class="bz"></div>
 <main>
-  <section id="gate" class="bc hide"><p>박비서 초대 코드를 넣어 주세요</p><input class="bi" id="ci" placeholder="초대 코드" autocomplete="off"><div class="row"><button class="bb o" id="cs">열기</button></div></section>
+  <section id="gate" class="bc hide"><p id="gmsg">박비서 초대 코드를 넣어 주세요</p><input class="bi" id="ci" placeholder="초대 코드" autocomplete="off"><div class="row"><button class="bb o" id="cs">열기</button></div></section>
   <section id="app" class="hide">
     <div class="bl"><b>안경 화면</b><small id="mode"></small></div>
     <pre id="lens"></pre>
@@ -154,6 +154,7 @@ pre#lens{background:#061209;border:var(--bw) solid var(--k);box-shadow:var(--sh)
       <button class="bb y" id="vMorning">아침 화면</button>
       <button class="bb" id="vNext">다음 일정</button>
       <button class="bb o" id="rf">지금 새로 받기</button>
+      <button class="bp" id="cc">코드 바꾸기</button>
     </div>
     <div class="st" id="st"></div>
     <div class="bl"><b>쓰는 법</b></div>
@@ -174,7 +175,7 @@ var REFRESH = 15 * 60e3;
 var $ = function (i) { return document.getElementById(i); };
 var CODE = '';
 try { CODE = localStorage.getItem('pb-code') || ''; } catch (e) {}
-try { var q = new URLSearchParams(location.search).get('code'); if (q) CODE = q.trim(); } catch (e) {}
+try { var q = new URLSearchParams(location.search).get('code'); if (q) { CODE = q.trim(); localStorage.setItem('pb-code', CODE); } } catch (e) {}
 
 var D = null, lastOk = 0, err = '', loading = false;
 var view = '', idx = 0, chosen = false, sent = '', bridge = null, pageReady = false, scrollLock = 0;
@@ -316,7 +317,8 @@ function load(why) {
   fetch(API + '/g2/day/data', { method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ code: CODE }), signal: ac.signal })
     .then(function (r) { return r.json(); })
     .then(function (j) {
-      if (j && j.error) throw new Error(j.error === 'not_allowed' ? '초대 코드가 맞지 않아요' : (j.detail || j.error));
+      if (j && j.error === 'not_allowed') { badCode(); throw new Error('초대 코드가 맞지 않아요'); }
+      if (j && j.error) throw new Error(j.detail || j.error);
       D = j; lastOk = Date.now(); err = '';
       try { localStorage.setItem('g2day-cache', JSON.stringify({ t: lastOk, data: j })); } catch (e) {}
       note('받음 ' + hmOf(lastOk) + (why ? ' · ' + why : ''));
@@ -378,7 +380,14 @@ function initGlasses() {
 }
 
 function showApp() { $('gate').className = 'bc hide'; $('app').className = ''; render(); }
-function gate() { $('gate').className = 'bc'; $('app').className = 'hide'; }
+function gate(msg) { $('gmsg').textContent = msg || '박비서 초대 코드를 넣어 주세요'; $('ci').value = ''; $('gate').className = 'bc'; $('app').className = 'hide'; }
+// 서버가 코드를 거절하면 저장된 코드를 지우고 다시 넣는 칸을 보여 줌
+function badCode() {
+  CODE = '';
+  try { localStorage.removeItem('pb-code'); } catch (e) {}
+  try { if (bridge) bridge.setLocalStorage('pb-code', ''); } catch (e) {}
+  gate('초대 코드가 맞지 않아요. 다시 넣어 주세요');
+}
 $('cs').onclick = function () {
   var v = $('ci').value.trim(); if (!v) return;
   CODE = v;
@@ -390,6 +399,7 @@ $('ci').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('cs'
 $('vMorning').onclick = function () { chosen = true; view = 'morning'; idx = 0; render(); };
 $('vNext').onclick = function () { chosen = true; view = 'next'; idx = 0; render(); };
 $('rf').onclick = function () { load('직접'); };
+$('cc').onclick = function () { gate('새 초대 코드를 넣어 주세요'); };
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') maybeLoad('돌아옴'); });
 setInterval(function () { load('15분'); }, REFRESH);
 // 1분마다 화면만 다시 계산(지난 일정 넘기기·'약 n분 뒤') — 글이 바뀔 때만 안경에 보냄
